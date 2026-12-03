@@ -18,10 +18,7 @@ ColumnLayout {
     { title: "Connectivity", keys: ["wifi", "bluetooth"] },
     { title: "Focus & System", keys: ["focus", "microphoneMute", "night", "awake", "screensaver", "screenshot", "screenrecord", "dictate", "reminder", "game", "power", "keyboard"] },
     { title: "Sound & Display", keys: ["sound", "microphone", "display"] },
-    // Plugins' tiles are in the panel's Plugins section (see PluginGallery),
-    // which also pins them to the Plugins zone.
-    { title: "Addons", keys: cc.host.addons.tiles.map(function(tile) { return tile.key })
-        .filter(function(key) { return !gallery.controls.isPluginTile(key) }) }
+    { title: "Addons", keys: gallery.cc.host.addons.tiles.map(function(tile) { return tile.key }) }
   ]
   readonly property bool hasResults: {
     for (var i = 0; i < sections.length; i++)
@@ -70,7 +67,7 @@ ColumnLayout {
             Layout.columnSpan: wide ? 2 : 1
             Layout.preferredHeight: (wide ? gallery.cc.sectionHeight : gallery.cc.tileHeight) + 8
             scale: addMouse.pressed ? 0.98 : 1
-            Behavior on scale { id: scaleMotion; MotionAnimation { theme: gallery.cc.host.theme; pace: towards(scaleMotion.targetValue, addMouse.pressed ? "press" : "standard") } }
+            Behavior on scale { MotionAnimation { theme: gallery.cc.host.theme; pace: addMouse.pressed ? "press" : "standard" } }
             Loader {
               anchors.fill: parent
               anchors.margins: 4

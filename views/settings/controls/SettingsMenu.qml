@@ -2,15 +2,13 @@ import QtQuick
 import "../../../components"
 
 // Settings' pop-up menu, opened by a SettingsPopUp (`button`) with its
-// options; picking one hands it to the button's pick(). `owner` is the
-// button it last opened for, kept while it fades out so its choice stays
-// checked.
+// options; picking one hands it to the button's picked().
 Popover {
   id: menu
   required property var view
   property Item button: null
-  property Item owner: null
   property var options: []
+  property var value
   theme: view.host.theme
   open: !!button
   transformOrigin: Item.Center
@@ -21,15 +19,16 @@ Popover {
     var widest = 0
     for (var i = 0; i < target.options.length; i++) widest = Math.max(widest, menuFont.advanceWidth(target.options[i].label))
     options = target.options
-    owner = target
-    var w = Math.ceil(Math.max(target.width, widest + 52))
-    var h = target.options.length * 28 + 10
+    value = target.value
+    width = Math.max(target.width, Math.ceil(widest) + 52)
+    height = target.options.length * 28 + 10
     var p = target.mapToItem(view, 0, 0)
+    x = Math.max(4, p.x + target.width - width)
     // As macOS's pop-up menus: the current choice opens over the button.
     var chosen = 0
-    for (var j = 0; j < target.options.length; j++) if (target.isSelected(target.options[j].value)) { chosen = j; break }
+    for (var j = 0; j < target.options.length; j++) if (target.options[j].value === target.value) chosen = j
     var top = p.y + (target.height - 28) / 2 - 5 - chosen * 28
-    place(Math.max(4, p.x + target.width - w), Math.max(4, Math.min(view.height - h - 4, top)), w, h)
+    y = Math.max(4, Math.min(view.height - height - 4, top))
     button = target
   }
 
@@ -43,7 +42,7 @@ Popover {
       delegate: Rectangle {
         id: menuItem
         required property var modelData
-        readonly property bool chosen: !!menu.owner && menu.owner.isSelected(modelData.value)
+        readonly property bool chosen: menu.value === modelData.value
         width: menuColumn.width
         height: 28
         radius: menu.view.host.theme.radii.small
@@ -61,7 +60,6 @@ Popover {
           x: 26
           anchors.verticalCenter: parent.verticalCenter
           text: menuItem.modelData.label
-          textFormat: Text.PlainText
           color: itemMouse.containsMouse ? menu.view.accentInk : menu.view.text
           font.family: menu.view.host.theme.textFontFamily
           font.letterSpacing: menu.view.host.theme.tracking(menu.view.host.theme.textFontFamily, menu.view.detailFontSize)
@@ -72,11 +70,10 @@ Popover {
           anchors.fill: parent
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onClicked: function(mouse) {
+          onClicked: {
             var target = menu.button
-            var additive = target && target.multiSelect && (mouse.modifiers & Qt.ControlModifier)
-            if (!additive) menu.button = null
-            if (target) target.pick(menuItem.modelData.value, additive)
+            menu.button = null
+            if (target) target.picked(menuItem.modelData.value)
           }
         }
       }

@@ -17,19 +17,7 @@ ColumnLayout {
   required property var view
   required property var agents
   property bool shown: false
-  spacing: page.view.groupSpacing
-
-  SettingsSegmented {
-    Layout.alignment: Qt.AlignHCenter
-    visible: page.agents.selectedAgents.length > 1
-    view: page.view
-    minWidth: 0
-    options: page.agents.selectedAgents.map(function(id) {
-      return { label: id === "claude" ? "Claude" : page.agents.providers[id].name, value: id }
-    })
-    value: page.agents.providerId
-    onPicked: function(id) { page.agents.activeAgent = id }
-  }
+  spacing: 20
 
   readonly property var record: agents.record
   readonly property var provider: agents.provider
@@ -53,8 +41,15 @@ ColumnLayout {
   readonly property color green: page.view.host.theme.system.green
   readonly property color yellow: page.view.host.theme.system.yellow
 
-  // Shared clock from AgentsAddon, ticking while Settings or a zone is open.
-  readonly property real now: agents.usageNow
+  // A clock for the countdowns, ticking while the pane is open.
+  property real now: Date.now()
+  Timer {
+    interval: 30000
+    repeat: true
+    running: page.shown
+    triggeredOnStart: true
+    onTriggered: page.now = Date.now()
+  }
 
   // Used: green under half, yellow, red from 80%.
   function usedColor(p) { return p >= 0.8 ? red : p >= 0.5 ? yellow : green }
@@ -66,7 +61,15 @@ ColumnLayout {
     if (/720h|30.?d|month/i.test(label)) return "Monthly Limit"
     return label
   }
-  function countdown(iso) { return agents.countdown(iso) }
+  function countdown(iso) {
+    var ms = new Date(iso).getTime() - now
+    if (!isFinite(ms)) return ""
+    if (ms <= 0) return "now"
+    var minutes = Math.floor(ms / 60000), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24)
+    if (days > 0) return days + (days === 1 ? " day" : " days") + (hours % 24 ? " " + hours % 24 + " hr" : "")
+    if (hours > 0) return hours + " hr " + (minutes % 60) + " min"
+    return Math.max(1, minutes) + " min"
+  }
   function resetTime(iso) {
     var at = new Date(iso)
     if (!isFinite(at.getTime())) return ""
@@ -78,7 +81,13 @@ ColumnLayout {
     if (left === "") return ""
     return left === "now" ? "Resets now" : "Resets in " + left + " · " + resetTime(iso)
   }
-  function tokens(n) { return agents.tokens(n) }
+  function tokens(n) {
+    n = n || 0
+    if (n >= 1e9) return (n / 1e9).toFixed(1) + "B"
+    if (n >= 1e6) return (n / 1e6).toFixed(1) + "M"
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + "K"
+    return String(Math.round(n))
+  }
   // Round scale figures: "50M", not "50.0M".
   function scaleLabel(n) { return tokens(n).replace(".0", "") }
   // "YYYY-MM-DD" as a local day: "Mon", or with `full` "Monday".
@@ -139,16 +148,11 @@ ColumnLayout {
   }
   readonly property real modelTotal: models.reduce(function(sum, m) { return sum + m.value }, 0)
   // "claude-opus-5-5" → "Opus 5.5", "claude-haiku-4-5-20251001" → "Haiku 4.5",
-  // "gpt-6.1-sol" → "GPT-6.1 Sol", "gemini-4-carbon-medium" → "Gemini 4 Carbon (Medium)".
+  // "gpt-6.1-sol" → "GPT-6.1 Sol".
   function modelName(id) {
     var parts = String(id).replace(/^claude-/, "").replace(/-\d{8}$/, "").split("-")
     var cap = function(w) { return w.charAt(0).toUpperCase() + w.slice(1) }
     if (parts[0] === "gpt") return "GPT-" + parts.slice(1, 2).join("") + (parts.length > 2 ? " " + parts.slice(2).map(cap).join(" ") : "")
-    if (parts[0] === "gemini") {
-      var efforts = { low: true, medium: true, high: true, minimal: true }
-      var tail = parts.length > 2 && efforts[parts[parts.length - 1]] ? parts.pop() : ""
-      return parts.map(function(p) { return /^\d/.test(p) ? p : cap(p) }).join(" ") + (tail ? " (" + cap(tail) + ")" : "")
-    }
     var words = parts.filter(function(p) { return !/^\d/.test(p) }).map(cap)
     var version = parts.filter(function(p) { return /^\d/.test(p) }).join(".")
     return words.join(" ") + (version ? " " + version : "")
@@ -164,24 +168,21 @@ ColumnLayout {
   // Refresh. In Settings' header card, which this pane draws in its place.
   Rectangle {
     Layout.fillWidth: true
-    // As Settings' own header card (see PaneHeader): 18 over the icon, 16
-    // at the sides and under the button.
-    implicitHeight: agentColumn.implicitHeight + 18 + 16
+    implicitHeight: agentColumn.implicitHeight + 32
     radius: page.view.host.theme.radii.card
     color: page.view.card
     border.width: 1
     border.color: page.view.edge
     Column {
       id: agentColumn
-      anchors.horizontalCenter: parent.horizontalCenter
-      y: 18
-      width: parent.width - 32
+      anchors.centerIn: parent
+      width: Math.min(parent.width - 48, 380)
       spacing: 6
       PaneIcon {
         view: page.view
         anchors.horizontalCenter: parent.horizontalCenter
-        width: 44
-        height: 44
+        width: 56
+        height: 56
         glyph: page.provider.glyph
         tint: page.tint
         layers: [{ glyph: page.provider.glyph, color: "#ffffff", x: 0.5, y: 0.5, size: page.provider.glyphSize }]
@@ -194,10 +195,10 @@ ColumnLayout {
         color: page.view.text
         font.family: page.view.host.theme.textFontFamily
         font.features: { "tnum": 1 }
-        font.pixelSize: page.view.paneTitleFontSize
-        font.weight: Font.DemiBold
-        font.variableAxes: ({ "wght": 600 })
-        font.letterSpacing: page.view.host.theme.tracking(page.view.host.theme.textFontFamily, page.view.paneTitleFontSize)
+        font.pixelSize: page.view.detailTitleFontSize
+        font.weight: Font.Bold
+        font.variableAxes: page.view.titleFontAxes
+        font.letterSpacing: page.view.host.theme.tracking(page.view.host.theme.textFontFamily, page.view.detailTitleFontSize)
       }
       Text {
         width: parent.width
@@ -208,9 +209,9 @@ ColumnLayout {
         elide: Text.ElideRight
         color: page.view.textMuted
         font.family: page.view.host.theme.textFontFamily
-        font.letterSpacing: page.view.host.theme.tracking(page.view.host.theme.textFontFamily, page.view.calloutFontSize)
+        font.letterSpacing: page.view.host.theme.tracking(page.view.host.theme.textFontFamily, page.view.detailCaptionFontSize)
         font.features: { "tnum": 1 }
-        font.pixelSize: page.view.calloutFontSize
+        font.pixelSize: page.view.detailCaptionFontSize
       }
       Item { width: 1; height: 4 }
       SettingsButton {
@@ -228,7 +229,7 @@ ColumnLayout {
   SettingsGroup {
     visible: !page.allModels
     view: page.view
-    title: "Usage limits"
+    title: "Usage Limits"
     Repeater {
       // By count: each record's new array would otherwise replay the meters.
       model: page.limits.length
@@ -238,14 +239,14 @@ ColumnLayout {
         readonly property var modelData: page.limits[index] || ({ label: "", percent: 0, resetsAt: "" })
         readonly property real used: Math.max(0, Number(modelData.percent) || 0)
         Layout.fillWidth: true
-        implicitHeight: Math.max(48, limitBody.implicitHeight + 16)
+        implicitHeight: limitBody.implicitHeight + 26
         ColumnLayout {
           id: limitBody
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
-          anchors.leftMargin: 12
-          anchors.rightMargin: 12
+          anchors.leftMargin: 14
+          anchors.rightMargin: 14
           spacing: 7
           RowLayout {
             Layout.fillWidth: true
@@ -309,9 +310,9 @@ ColumnLayout {
         Rectangle {
           visible: limit.index < page.limits.length - 1
           anchors.left: parent.left
-          anchors.leftMargin: 12
+          anchors.leftMargin: 14
           anchors.right: parent.right
-          anchors.rightMargin: 0
+          anchors.rightMargin: 14
           anchors.bottom: parent.bottom
           height: 1
           color: page.view.divider
@@ -327,7 +328,7 @@ ColumnLayout {
         id: warnIcon
         view: page.view
         anchors.left: parent.left
-        anchors.leftMargin: 12
+        anchors.leftMargin: 14
         anchors.top: parent.top
         anchors.topMargin: 12
         width: 24
@@ -338,9 +339,9 @@ ColumnLayout {
       Column {
         id: noLimits
         anchors.left: warnIcon.right
-        anchors.leftMargin: 12
+        anchors.leftMargin: 10
         anchors.right: parent.right
-        anchors.rightMargin: 12
+        anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter
         spacing: 2
         Text {
@@ -375,6 +376,7 @@ ColumnLayout {
   SettingsGroup {
     view: page.view
     title: "Tokens"
+    footer: "Point at a day to see its total."
     Item {
       Layout.fillWidth: true
       implicitHeight: chartBody.implicitHeight + 28
@@ -471,7 +473,7 @@ ColumnLayout {
                 color: page.view.host.theme.fill("stronger")
               }
               Repeater {
-                model: grid.modelData === 0 || page.busiest <= 0 ? 0 : Math.max(0, Math.floor(chart.plotWidth / 4))
+                model: grid.modelData === 0 || page.busiest <= 0 ? 0 : Math.floor(chart.plotWidth / 4)
                 delegate: Rectangle {
                   required property int index
                   x: index * 4
@@ -561,8 +563,7 @@ ColumnLayout {
                 layer.effect: MultiEffect {
                   shadowEnabled: true
                   shadowColor: Qt.rgba(0, 0, 0, 0.45)
-                  blurMax: 16
-                  shadowBlur: 1
+                  shadowBlur: 0.5
                   shadowVerticalOffset: 2
                 }
                 Column {
@@ -595,9 +596,9 @@ ColumnLayout {
       }
       Rectangle {
         anchors.left: parent.left
-        anchors.leftMargin: 12
+        anchors.leftMargin: 14
         anchors.right: parent.right
-        anchors.rightMargin: 0
+        anchors.rightMargin: 14
         anchors.bottom: parent.bottom
         height: 1
         color: page.view.divider
@@ -638,7 +639,7 @@ ColumnLayout {
   SettingsGroup {
     visible: page.allModels ? page.modelRows.length > 0 : page.models.length > 0
     view: page.view
-    title: "Tokens by model"
+    title: "Tokens by Model"
     Repeater {
       model: page.allModels ? page.modelRows.length : 0
       delegate: Item {
@@ -646,10 +647,10 @@ ColumnLayout {
         required property int index
         readonly property var modelData: page.modelRows[index] || ({ label: "", source: "", value: 0 })
         Layout.fillWidth: true
-        implicitHeight: 48
+        implicitHeight: 44
         Column {
           anchors.left: parent.left
-          anchors.leftMargin: 12
+          anchors.leftMargin: 14
           anchors.right: modelValue.left
           anchors.rightMargin: 12
           anchors.verticalCenter: parent.verticalCenter
@@ -679,7 +680,7 @@ ColumnLayout {
         Text {
           id: modelValue
           anchors.right: parent.right
-          anchors.rightMargin: 12
+          anchors.rightMargin: 14
           anchors.verticalCenter: parent.verticalCenter
           text: page.tokens(modelRow.modelData.value)
           color: page.view.textMuted
@@ -691,9 +692,9 @@ ColumnLayout {
         Rectangle {
           visible: modelRow.index < page.modelRows.length - 1
           anchors.left: parent.left
-          anchors.leftMargin: 12
+          anchors.leftMargin: 14
           anchors.right: parent.right
-          anchors.rightMargin: 0
+          anchors.rightMargin: 14
           anchors.bottom: parent.bottom
           height: 1
           color: page.view.divider
@@ -703,14 +704,14 @@ ColumnLayout {
     Item {
       visible: !page.allModels
       Layout.fillWidth: true
-      implicitHeight: modelBar.implicitHeight + 24
+      implicitHeight: modelBar.implicitHeight + 28
       UsageBar {
         id: modelBar
         view: page.view
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: 12
+        anchors.margins: 14
         barHeight: 18
         barRadius: 5
         total: page.modelTotal

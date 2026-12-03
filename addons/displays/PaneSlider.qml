@@ -136,8 +136,7 @@ Item {
       layer.effect: MultiEffect {
         shadowEnabled: true
         shadowColor: Qt.rgba(0, 0, 0, 0.45)
-        blurMax: 16
-        shadowBlur: 0.7
+        shadowBlur: 0.35
         shadowVerticalOffset: 1
         autoPaddingEnabled: true
       }

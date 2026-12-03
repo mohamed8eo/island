@@ -13,8 +13,8 @@ Addon {
   settingsPages: [{
     title: "System Stats",
     source: Qt.resolvedUrl("StatsPage.qml"), properties: { stats: stats },
-    about: "Live CPU, memory, GPU, and disk use.",
-    search: "system stats activity monitor cpu processor load memory ram pressure swap gpu graphics vram disk storage processes quit force kill"
+    about: "Live CPU, memory, GPU, battery, and disk use.",
+    search: "system stats activity monitor cpu processor load memory ram pressure swap gpu graphics vram battery health cycles capacity disk storage processes quit force kill"
   }]
 
   readonly property bool inSettings: host.view === "settings"

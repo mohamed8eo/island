@@ -8,13 +8,11 @@ ColumnLayout {
   id: page
   required property var view
   readonly property var addons: view.host.addons
-  readonly property string settingsPageName: "Addons"
-  visible: view.currentPage === settingsPageName
+  visible: view.currentPage === "Addons"
   Layout.fillWidth: true
-  spacing: page.view.groupSpacing
+  spacing: 20
 
   property string expanded: ""
-  property string requestedAddon: ""
   // An addon option's control, whatever kind, so they line up in its card.
   readonly property int optionWidth: 200
   // An addon asked to be shown (host.openSettings("Addons", id)) opens with
@@ -26,7 +24,7 @@ ColumnLayout {
   Component.onCompleted: takeAddon()
   function takeAddon() {
     if (view.host.settingsAddon === "") return
-    expanded = requestedAddon = view.host.settingsAddon
+    expanded = view.host.settingsAddon
     view.host.settingsAddon = ""
   }
 
@@ -58,30 +56,10 @@ ColumnLayout {
           readonly property bool last: index === group.items.length - 1
           spacing: 0
 
-          Timer {
-            // A search result can open Settings from cold. Wait for its
-            // page and row geometry before scrolling to the requested card.
-            interval: page.view.host.theme.motionDuration("standard")
-            running: page.visible && page.view.active && page.requestedAddon === addon.modelData.id
-            onTriggered: {
-              page.view.revealSettingsItem(entryRow)
-              page.requestedAddon = ""
-            }
-          }
-
           Item {
             id: entryRow
             Layout.fillWidth: true
-            // As every Settings row: at least 48, 8 over and under the text.
-            implicitHeight: Math.max(48, entryText.implicitHeight + 16)
-
-            Rectangle {
-              anchors.fill: parent
-              anchors.margins: 4
-              radius: page.view.host.theme.radii.large
-              visible: !addon.on && page.expanded === addon.modelData.id
-              color: page.view.host.theme.accentFill("soft")
-            }
+            implicitHeight: Math.max(54, entryText.implicitHeight + 20)
 
             HoverHandler { id: rowHover }
             MouseArea {
@@ -94,12 +72,10 @@ ColumnLayout {
             PaneIcon {
               id: entryIcon
               view: page.view
-              x: 12
+              x: 14
               anchors.verticalCenter: parent.verticalCenter
-              width: 24
-              height: 24
-              // Drawn in its layers: some addons' flat colour (Calendar's
-              // white) wouldn't hold a white glyph.
+              width: 32
+              height: 32
               glyph: addon.modelData.icon || ""
               layers: addon.modelData.iconLayers || []
               tint: addon.modelData.color || page.view.accent
@@ -107,9 +83,9 @@ ColumnLayout {
             Column {
               id: entryText
               anchors.left: entryIcon.right
-              anchors.leftMargin: 12
+              anchors.leftMargin: 14
               anchors.right: entryControls.left
-              anchors.rightMargin: 12
+              anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter
               spacing: 2
               Text {
@@ -118,8 +94,9 @@ ColumnLayout {
                 elide: Text.ElideRight
                 color: page.view.text
                 font.family: page.view.host.theme.textFontFamily
-                font.letterSpacing: page.view.host.theme.tracking(page.view.host.theme.textFontFamily, page.view.rowTitleFontSize)
-                font.pixelSize: page.view.rowTitleFontSize
+                font.letterSpacing: page.view.host.theme.tracking(page.view.host.theme.textFontFamily, page.view.host.theme.size.title3)
+                font.pixelSize: page.view.host.theme.size.title3
+                font.weight: Font.Medium
               }
               Text {
                 width: parent.width
@@ -127,17 +104,19 @@ ColumnLayout {
                 readonly property var describedWith: addon.modelData.describedWith
                 readonly property string shown: describedWith ? String(page.addons.option(addon.modelData.id, describedWith.key) || "") : ""
                 text: shown !== "" ? describedWith.text.arg(shown) : addon.modelData.description || ""
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
                 elide: Text.ElideRight
                 color: page.view.textMuted
                 font.family: page.view.host.theme.textFontFamily
-                font.letterSpacing: page.view.host.theme.tracking(page.view.host.theme.textFontFamily, page.view.detailCaptionFontSize)
-                font.pixelSize: page.view.detailCaptionFontSize
+                font.letterSpacing: page.view.host.theme.tracking(page.view.host.theme.textFontFamily, page.view.detailFontSize)
+                font.pixelSize: page.view.detailFontSize
               }
             }
             Row {
               id: entryControls
               anchors.right: parent.right
-              anchors.rightMargin: 12
+              anchors.rightMargin: 14
               anchors.verticalCenter: parent.verticalCenter
               spacing: 10
               // Remove waits for the row to be hovered (or opened), as in
@@ -181,8 +160,8 @@ ColumnLayout {
             visible: addon.open
             Layout.fillWidth: true
             Layout.leftMargin: entryText.x
-            Layout.rightMargin: 12
-            Layout.bottomMargin: 12
+            Layout.rightMargin: 16
+            Layout.bottomMargin: 16
             Layout.preferredHeight: optionList.implicitHeight
             radius: page.view.host.theme.radii.large
             color: page.view.host.theme.solid("quiet")
@@ -234,7 +213,6 @@ ColumnLayout {
                         view: page.view
                         minWidth: page.optionWidth
                         options: optionRow.modelData.choices || []
-                        multiSelect: optionRow.modelData.multiSelect === true
                         value: optionRow.value
                         onPicked: function(v) { optionRow.pick(v) }
                       }
@@ -270,11 +248,10 @@ ColumnLayout {
               }
             }
           }
-          // The hairline between addons, inset past the icon as the rows'.
+          // The hairline between addons, across the whole group.
           Rectangle {
             visible: !addon.last
             Layout.fillWidth: true
-            Layout.leftMargin: entryText.x
             Layout.preferredHeight: 1
             color: page.view.divider
           }

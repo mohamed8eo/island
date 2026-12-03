@@ -183,10 +183,8 @@ Item {
           // ahead of "Call Ended" coming in; back all at once.
           property real shown: pill.meetings.ended ? 0 : 1
           Behavior on shown {
-            id: shownMotion
             SequentialAnimation {
-              // Folding away (heading to 0) when the call ends.
-              PauseAnimation { duration: shownMotion.targetValue === 0 ? pill.theme.scaled(bar.index * 20) : 0 }
+              PauseAnimation { duration: pill.meetings.ended ? pill.theme.scaled(bar.index * 20) : 0 }
               MotionAnimation { theme: pill.theme; pace: "fade"; curve: "exit" }
             }
           }
@@ -207,9 +205,8 @@ Item {
       // In from the right after the dots, as they leave.
       property real shown: pill.meetings.ended ? 1 : 0
       Behavior on shown {
-        id: shownMotion2
         SequentialAnimation {
-          PauseAnimation { duration: shownMotion2.targetValue === 1 ? pill.theme.contentRevealDelay + pill.theme.scaled(60) : 0 }
+          PauseAnimation { duration: pill.meetings.ended ? pill.theme.contentRevealDelay + pill.theme.scaled(60) : 0 }
           MotionAnimation { theme: pill.theme; pace: "morph" }
         }
       }
@@ -276,9 +273,9 @@ Item {
     property bool hangUp: false
     signal clicked()
     readonly property real lift: mouse.containsMouse ? 0.07 : 0
-    property color base: hangUp ? Qt.tint(pill.theme.system.red, Qt.rgba(1, 1, 1, lift * 1.4))
-      : on ? Qt.tint(pill.theme.text, pill.theme.withAlpha(pill.theme.background, lift))
-      : Qt.tint(pill.theme.background, pill.theme.fill(mouse.containsMouse ? "stronger" : "strong"))
+    property color base: hangUp ? Qt.tint("#ff3b30", Qt.rgba(1, 1, 1, lift * 1.4))
+      : on ? Qt.tint("#ffffff", Qt.rgba(0, 0, 0, lift))
+      : Qt.tint(pill.theme.background, Qt.rgba(1, 1, 1, 0.18 + lift))
     width: pill.meetings.buttonSize
     height: width
     radius: width / 2
@@ -288,16 +285,15 @@ Item {
       GradientStop { position: 1; color: Qt.tint(button.base, Qt.rgba(0, 0, 0, button.on && !button.hangUp ? 0.07 : 0.04)) }
     }
     border.width: 1
-    border.color: button.on && !button.hangUp ? "transparent" : pill.theme.hairline
+    border.color: Qt.rgba(1, 1, 1, button.on && !button.hangUp ? 0 : 0.07)
     Behavior on base { MotionColorAnimation { theme: pill.theme } }
 
     // In after the ones before it; out all at once.
     property real reveal: pill.meetings.expanded ? 1 : 0
     Behavior on reveal {
-      id: revealMotion
       SequentialAnimation {
-        PauseAnimation { duration: revealMotion.targetValue === 1 ? pill.theme.contentRevealDelay + pill.theme.scaled(button.order * 19) : 0 }
-        MotionAnimation { theme: pill.theme; pace: revealMotion.targetValue === 1 ? "morph" : "exit" }
+        PauseAnimation { duration: pill.meetings.expanded ? pill.theme.contentRevealDelay + pill.theme.scaled(button.order * 19) : 0 }
+        MotionAnimation { theme: pill.theme; pace: pill.meetings.expanded ? "morph" : "exit" }
       }
     }
     opacity: reveal
@@ -312,7 +308,7 @@ Item {
       theme: pill.theme
       name: button.icon
       size: button.hangUp ? 28 : 25
-      color: button.hangUp ? pill.theme.contrastOn(pill.theme.system.red) : button.on ? pill.theme.background : pill.theme.text
+      color: button.on && !button.hangUp ? "#1c1c1e" : "#ffffff"
       Behavior on color { MotionColorAnimation { theme: pill.theme } }
       knockout: button.base
       slashed: button.on && button.slashes

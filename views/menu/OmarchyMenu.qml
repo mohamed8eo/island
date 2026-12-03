@@ -19,12 +19,7 @@ ListPicker {
     ? (host.addons.option("ask", "menuSearch") ? ["Search"].concat(host.addons.launcherHints).join(" or ") : "Search")
     : MenuModel.pathFor(items_, activeMenu)
   emptyText: "Nothing matches"
-  // 36 px rows, 2 px apart, lit one at a time: the pointer moves the
-  // keyboard's selection rather than lighting a second row.
-  rowHeight: 36
-  rowGap: 2
-  rowRadius: 8
-  hoverSelects: true
+  rowHeight: 46
   visibleRows: 9
   items: rows
   onChosen: function(entry) { if (entry && entry.addonRow) entry.run(); else activate(entry) }
@@ -35,17 +30,12 @@ ListPicker {
     else if (empty && event.key === Qt.Key_Right && selected && (selected.kind === "menu" || selected.kind === "link")) { activate(selected); event.accepted = true }
   }
   onActiveChanged: {
-    if (!active) {
-      providerQueue = []
-      return
-    }
+    if (!active) return
     var route = MenuModel.resolveRoute(items_, itemOrder, host.menuRoute || "root")
     activeMenu = MenuModel.item(items_, route) ? route : "root"
     navStack = []
     evaluateGuards()
-    loadProvider(activeMenu, true)
   }
-  onQueryChanged: if (active && query.trim()) loadProvidersForSearch()
 
   readonly property string omarchyPath: Quickshell.env("OMARCHY_PATH") || "/usr/share/omarchy"
   property var launcher: null
@@ -78,18 +68,11 @@ ListPicker {
   }
 
   function rebuild() {
-    providerRevision++
-    loadedProviders = Object.create(null)
-    providerQueue = []
     var merged = MenuModel.mergeMenuSources(defaultItems, userItems)
     items_ = merged.items
     itemOrder = merged.itemOrder
     mergeApps()
     evaluateGuards()
-    if (active) {
-      loadProvider(activeMenu)
-      if (query.trim()) loadProvidersForSearch()
-    }
   }
 
   readonly property bool searchApps: !!host.settings.menuApps && !!launcher && typeof MenuModel.mergeAppRows === "function"
@@ -176,19 +159,15 @@ ListPicker {
 
   // ---------- Providers (submenus filled at runtime) ----------
 
-  property int providerRevision: 0
-  property var providerQueue: []
-  property var loadedProviders: Object.create(null)
-
   function shellQuote(value) { return "'" + String(value).replace(/'/g, "'\\''") + "'" }
   readonly property var providers: ({
     "fonts": {
-      script: "set -o pipefail; current=$(omarchy-font-current 2>/dev/null); omarchy-font-list 2>/dev/null | while read -r f; do [[ -z $f ]] && continue; printf '%s\\t%s\\t%s\\n' \"$f\" \"$f\" \"$current\"; done",
+      script: "current=$(omarchy-font-current 2>/dev/null); omarchy-font-list 2>/dev/null | while read -r f; do [[ -z $f ]] && continue; printf '%s\\t%s\\t%s\\n' \"$f\" \"$f\" \"$current\"; done",
       icon: "",
       actionFor: function(value) { return "omarchy-font-set " + menu.shellQuote(value) }
     },
     "power-profiles": {
-      script: "set -o pipefail; current=$(powerprofilesctl get 2>/dev/null); omarchy-powerprofiles-list 2>/dev/null | while read -r p; do [[ -z $p ]] && continue; printf '%s\\t%s\\t%s\\n' \"$p\" \"$p\" \"$current\"; done",
+      script: "current=$(powerprofilesctl get 2>/dev/null); omarchy-powerprofiles-list 2>/dev/null | while read -r p; do [[ -z $p ]] && continue; printf '%s\\t%s\\t%s\\n' \"$p\" \"$p\" \"$current\"; done",
       icon: "󰐋",
       actionFor: function(value) { return "omarchy-powerprofiles-set autodetect " + menu.shellQuote(value) }
     }
@@ -197,48 +176,19 @@ ListPicker {
     id: providerProc
     property string menuId: ""
     property string providerKey: ""
-    property int revision: 0
-    property string collected: ""
-    stdout: SplitParser { onRead: function(line) { providerProc.collected += line + "\n" } }
-    onExited: function(code, status) {
-      if (providerProc.revision === menu.providerRevision) {
-        // A failed run counts as loaded too, so search doesn't retry it on
-        // every keystroke; opening its submenu still refreshes it.
-        menu.loadedProviders[providerProc.menuId] = true
-        if (code === 0 && status === 0)
-          menu.mergeProviderRows(providerProc.collected, providerProc.menuId, providerProc.providerKey)
-      }
-      Qt.callLater(menu.startNextProvider)
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: menu.mergeProviderRows(text, providerProc.menuId, providerProc.providerKey)
     }
   }
-  function loadProvider(id, refresh) {
+  function loadProvider(id) {
     var entry = MenuModel.item(items_, id)
-    if (!entry || !Object.prototype.hasOwnProperty.call(providers, entry.provider)) return
-    if (refresh) delete loadedProviders[id]
-    if (loadedProviders[id] || providerQueue.indexOf(id) !== -1) return
-    if (providerProc.running && providerProc.menuId === id && providerProc.revision === providerRevision) return
-    providerQueue = providerQueue.concat([id])
-    startNextProvider()
-  }
-  function startNextProvider() {
-    if (providerProc.running || !providerQueue.length) return
-    var id = providerQueue[0]
-    providerQueue = providerQueue.slice(1)
-    var entry = MenuModel.item(items_, id)
+    var spec = entry && entry.provider ? providers[entry.provider] : null
+    if (!spec || providerProc.running) return
     providerProc.menuId = id
     providerProc.providerKey = entry.provider
-    providerProc.revision = providerRevision
-    providerProc.collected = ""
-    providerProc.command = ["bash", "-lc", providers[entry.provider].script]
+    providerProc.command = ["bash", "-lc", spec.script]
     providerProc.running = true
-  }
-  function loadProvidersForSearch() {
-    var scope = MenuModel.item(items_, activeMenu) ? activeMenu : "root"
-    for (var i = 0; i < itemOrder.length; i++) {
-      var entry = MenuModel.item(items_, itemOrder[i])
-      if (!entry || !entry.provider || !isVisible(entry)) continue
-      if (entry.id === scope || MenuModel.isDescendantOf(items_, entry.id, scope)) loadProvider(entry.id)
-    }
   }
   function mergeProviderRows(raw, menuId, providerKey) {
     var spec = providers[providerKey]
@@ -301,14 +251,21 @@ ListPicker {
     }
     if (q) list.sort(function(a, b) { return a.score !== b.score ? a.score - b.score : a.path.localeCompare(b.path) })
     var results = list.map(function(r) { r.key = r.itemId; return r })
-    return host.addons.searchResults(q, results, host.addons.option("ask", "menuSearch"), active === "root")
+    if (q && host.addons.option("ask", "menuSearch")) {
+      var addonRows = host.addons.launcherRows(q)
+      var first = addonRows.filter(function(row) { return row.first || !results.length })
+      var last = addonRows.filter(function(row) { return first.indexOf(row) === -1 })
+      return first.concat(results, last)
+    }
+    return results
   }
 
   function openMenu(id, push) {
     if (push && id !== activeMenu) navStack = navStack.concat([activeMenu])
     activeMenu = id
     clearSearch()
-    loadProvider(id, true)
+    var entry = MenuModel.item(items_, id)
+    if (entry && entry.provider) loadProvider(id)
   }
   function goBack() {
     if (navStack.length) {
@@ -343,8 +300,7 @@ ListPicker {
       id: menuRow
       property var entry: ({})
       property bool selected: false
-      // Apps opens the launcher's list, so it reads as a submenu too.
-      readonly property bool isMenu: entry.kind === "menu" || entry.kind === "link" || entry.provider === "apps"
+      readonly property bool isMenu: entry.kind === "menu" || entry.kind === "link"
       readonly property bool isAddon: !!(entry && entry.addonRow)
       readonly property bool isApp: entry.kind === "app"
 
@@ -367,7 +323,7 @@ ListPicker {
       Image {
         id: appIcon
         anchors.centerIn: icon
-        width: 20; height: 20
+        width: 24; height: 24
         visible: menuRow.isApp && status === Image.Ready
         source: menuRow.isApp ? IconSource.source(menuRow.entry.appIcon) : ""
         sourceSize.width: 48
@@ -380,18 +336,18 @@ ListPicker {
         visible: !menuRow.isAddon
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        width: 18
+        width: 24
         horizontalAlignment: Text.AlignHCenter
         text: menuRow.isApp ? "󰀻" : String(menuRow.entry.icon || "")
         opacity: appIcon.visible ? 0 : 1
-        color: menu.host.theme.secondary
+        color: menu.host.theme.muted
         font.family: menuRow.entry.iconFont || menu.host.theme.fontFamily
         font.pixelSize: menu.host.theme.px(17)
       }
       Column {
         anchors.left: menuRow.isAddon ? addonTile.right : icon.right
         anchors.leftMargin: 12
-        anchors.right: trailing.left
+        anchors.right: chevron.left
         anchors.rightMargin: 8
         anchors.verticalCenter: parent.verticalCenter
         spacing: 1
@@ -402,8 +358,9 @@ ListPicker {
           elide: Text.ElideRight
           color: menu.host.theme.text
           font.family: menu.host.theme.textFontFamily
-          font.letterSpacing: menu.host.theme.tracking(menu.host.theme.textFontFamily, menu.host.theme.px(14))
-          font.pixelSize: menu.host.theme.px(14)
+          font.letterSpacing: menu.host.theme.tracking(menu.host.theme.textFontFamily, menu.host.theme.size.title3)
+          font.pixelSize: menu.host.theme.size.title3
+          font.weight: Font.Medium
         }
         Text {
           width: parent.width
@@ -417,49 +374,15 @@ ListPicker {
           font.pixelSize: menu.host.theme.size.subheadline
         }
       }
-      // A hairline over About, apart from the rest of the top menu.
-      Rectangle {
-        visible: menuRow.entry.itemId === "about" && menu.query.trim() === "" && menu.activeMenu === "root"
-        x: -menu.rowPadding + 10
-        y: -1
-        width: parent.width + 2 * menu.rowPadding - 20
-        height: 1
-        color: menu.host.theme.hairline
-      }
-      // The selected row's ↵ keycap; else a chevron on rows that open a
-      // submenu (one that runs an action has none).
-      Item {
-        id: trailing
+      Text {
+        id: chevron
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        width: keycap.visible ? keycap.width : chevron.visible ? chevron.width : 0
-        height: parent.height
-        Chevron {
-          id: chevron
-          theme: menu.host.theme
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          visible: menuRow.isMenu && !keycap.visible
-          pixelSize: 14
-          color: menu.host.theme.tertiary
-        }
-        Rectangle {
-          id: keycap
-          visible: menuRow.selected && !menuRow.entry.disabled
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          width: 24
-          height: 20
-          radius: 5
-          color: menu.host.theme.fill("strong")
-          Text {
-            anchors.centerIn: parent
-            text: "↵"
-            color: menu.host.theme.secondary
-            font.family: menu.host.theme.textFontFamily
-            font.pixelSize: menu.host.theme.px(11)
-          }
-        }
+        visible: menuRow.isMenu
+        text: "󰅂"
+        color: menu.host.theme.muted
+        font.family: menu.host.theme.fontFamily
+        font.pixelSize: menu.host.theme.px(16)
       }
     }
   }

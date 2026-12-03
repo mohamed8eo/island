@@ -2,9 +2,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 
-// A System Stats card: its title with the reading's meaning as a dot and a
-// word in its colour, then a usage ring beside a short list of figures
-// (grey labels, the values in the label colour).
+// A System Stats card: its title with the reading's meaning in a tinted
+// capsule (a dot and a word), then a usage ring beside a short list of
+// figures.
 //   rows  [{ label, value, color }] (color optional, for a status word)
 Card {
   id: card
@@ -17,51 +17,58 @@ Card {
   property var rows: []
   property string status: ""
   property color statusColor: "#30d158"
-  readonly property var theme: card.view.host.theme
+  property int padding: 14
   flat: true
-  implicitHeight: 12 + body.implicitHeight + 14
+  implicitHeight: body.implicitHeight + 2 * padding
 
   ColumnLayout {
     id: body
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.top: parent.top
-    anchors.topMargin: 12
-    anchors.leftMargin: 14
-    anchors.rightMargin: 14
-    spacing: 10
+    anchors.margins: card.padding
+    spacing: 12
 
     RowLayout {
       Layout.fillWidth: true
+      Layout.minimumHeight: 22
       spacing: 8
       Text {
         Layout.fillWidth: true
         text: card.title
         elide: Text.ElideRight
         color: card.view.text
-        font.family: card.theme.textFontFamily
-        font.letterSpacing: card.theme.tracking(card.theme.textFontFamily, card.theme.px(13))
-        font.pixelSize: card.theme.px(13)
+        font.family: card.view.host.theme.textFontFamily
+        font.letterSpacing: card.view.host.theme.tracking(card.view.host.theme.textFontFamily, card.view.detailFontSize)
+        font.pixelSize: card.view.detailFontSize
         font.weight: Font.DemiBold
       }
-      Row {
+      Rectangle {
         visible: card.status !== ""
-        spacing: 5
-        Rectangle {
-          anchors.verticalCenter: parent.verticalCenter
-          width: 6
-          height: 6
-          radius: 3
-          color: card.statusColor
-        }
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          text: card.status
-          color: card.statusColor
-          font.family: card.theme.textFontFamily
-          font.letterSpacing: card.theme.tracking(card.theme.textFontFamily, card.theme.px(11))
-          font.pixelSize: card.theme.px(11)
-          font.weight: Font.Medium
+        Layout.preferredHeight: 20
+        Layout.preferredWidth: statusRow.implicitWidth + 16
+        radius: 10
+        color: card.view.host.theme.withAlpha(card.statusColor, 0.16)
+        Row {
+          id: statusRow
+          anchors.centerIn: parent
+          spacing: 5
+          Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: 6
+            height: 6
+            radius: 3
+            color: card.statusColor
+          }
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: card.status
+            color: card.statusColor
+            font.family: card.view.host.theme.textFontFamily
+            font.letterSpacing: card.view.host.theme.tracking(card.view.host.theme.textFontFamily, card.view.detailCaptionFontSize)
+            font.pixelSize: card.view.detailCaptionFontSize
+            font.weight: Font.DemiBold
+          }
         }
       }
     }
@@ -73,16 +80,13 @@ Card {
         view: card.view
         value: card.value
         color: card.ringColor
-        thickness: 6
+        thickness: 8
         text: card.ringText
         caption: card.caption
-        textSize: card.theme.px(15)
-        captionSize: card.theme.px(10)
-        Layout.preferredWidth: 68
-        Layout.preferredHeight: 68
+        Layout.preferredWidth: 78
+        Layout.preferredHeight: 78
       }
-      // The figures: label left, value right, no rules between. Three rows
-      // fit beside the ring, so the cards come out the same height.
+      // The figures: label left, value right, no rules between.
       ColumnLayout {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignVCenter
@@ -96,24 +100,25 @@ Card {
             required property int index
             readonly property var modelData: card.rows[index] || ({})
             Layout.fillWidth: true
-            Layout.preferredHeight: 22
+            Layout.preferredHeight: 24
             Text {
               anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
               text: figure.modelData.label
-              color: card.view.textMuted
-              font.family: card.theme.textFontFamily
-              font.letterSpacing: card.theme.tracking(card.theme.textFontFamily, card.theme.px(12))
-              font.pixelSize: card.theme.px(12)
+              color: card.view.host.theme.withAlpha(card.view.text, 0.85)
+              font.family: card.view.host.theme.textFontFamily
+              font.letterSpacing: card.view.host.theme.tracking(card.view.host.theme.textFontFamily, card.view.detailFontSize)
+              font.features: { "tnum": 1 }
+              font.pixelSize: card.view.detailFontSize
             }
             Text {
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
               text: figure.modelData.value
               color: figure.modelData.color || card.view.text
-              font.family: card.theme.textFontFamily
-              font.letterSpacing: card.theme.tracking(card.theme.textFontFamily, card.theme.px(12))
-              font.pixelSize: card.theme.px(12)
+              font.family: card.view.host.theme.textFontFamily
+              font.letterSpacing: card.view.host.theme.tracking(card.view.host.theme.textFontFamily, card.view.detailFontSize)
+              font.pixelSize: card.view.detailFontSize
               font.features: { "tnum": 1 }
             }
           }

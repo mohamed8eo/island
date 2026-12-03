@@ -91,6 +91,37 @@ def memory():
     }
 
 
+# Battery --------------------------------------------------------------------
+
+def battery():
+    # The first battery with a design capacity wins. sysfs reports energy in
+    # µWh (Intel/HP) or charge in µAh (some others); both divide by 1e6 for Wh,
+    # and the ratio is the same either way. Only health figures are read here.
+    for bat in sorted(glob.glob("/sys/class/power_supply/BAT*")):
+        if read(bat + "/type").strip() != "Battery":
+            continue
+        full = read(bat + "/energy_full").strip() or read(bat + "/charge_full").strip()
+        design = read(bat + "/energy_full_design").strip() or read(bat + "/charge_full_design").strip()
+        if not full or not design:
+            continue
+        try:
+            full_wh, design_wh = float(full) / 1e6, float(design) / 1e6
+        except ValueError:
+            continue
+        cycles_raw = read(bat + "/cycle_count").strip()
+        percent = number(bat + "/capacity")
+        return {
+            "model": read(bat + "/model_name").strip() or read(bat + "/manufacturer").strip() or "Battery",
+            "state": read(bat + "/status").strip().lower(),
+            "percent": int(percent) if percent is not None else None,
+            "full": round(full_wh, 2),
+            "design": round(design_wh, 2),
+            "health": round(100 * full_wh / design_wh, 1) if design_wh > 0 else None,
+            "cycles": int(cycles_raw) if cycles_raw.isdigit() else None,
+        }
+    return None
+
+
 # Disks ----------------------------------------------------------------------
 
 def ssd_paths():
@@ -502,6 +533,7 @@ def main():
                         "idle": round(max(0.0, 100 - overall[0] - overall[1]), 1), "temp": cpu_temp(temp_path),
                         "cores": os.cpu_count() or 1},
                 "memory": memory(),
+                "battery": battery(),
                 "gpus": gpus,
                 "volumes": vols, "ssdTemps": ssd,
                 "processes": rows,

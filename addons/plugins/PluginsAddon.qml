@@ -1,37 +1,22 @@
 import QtQuick
 import Quickshell.Io
 import ".."
-import "../../components/KeyNames.js" as KeyNames
 
-// Plugins added with `omarchy plugin add`, as an island view (see PluginList),
-// as a control center zone of tiles for the plugins the user pinned
-// ("pinned", drawn by PluginsZone), and as a control center tile for each
-// (see PluginTile), keyed "plugins.<plugin id>": it stays out of the control
-// grid until added from the add panel (see Controls.isShown), then sits among
-// the controls like any of them. The zone's pins and the grid's tiles are
-// kept apart.
+// Plugins added with `omarchy plugin add`, as an island view (see PluginList)
+// and as two control center zones: the same list ("list", the view as every
+// addon's zone is), and tiles for the plugins the user pinned ("pinned", drawn
+// by PluginsZone).
 Addon {
   id: pluginsAddon
   views: [{ name: "plugins", width: 520, component: pluginList }]
   zones: ({ pinned: pinnedZone })
-  tiles: all.map(function(entry) { return { key: entry.id, title: entry.name, component: pluginTile } })
   Component {
     id: pluginList
     PluginList { addon: pluginsAddon; host: pluginsAddon.host; active: pluginsAddon.host.view === "plugins" }
   }
   Component {
     id: pinnedZone
-    PluginsZone { addon: pluginsAddon; center: parent.center; zoneSize: parent.zoneSize }
-  }
-  Component {
-    id: pluginTile
-    PluginTile {
-      center: parent.center
-      addon: pluginsAddon
-      // A stand-in for the moment a reloaded list drops it.
-      entry: pluginsAddon.entryFor(String(parent.controlKey).slice(pluginsAddon.addon.id.length + 1))
-        || ({ id: "", name: "", enabled: false, openable: false })
-    }
+    PluginsZone { addon: pluginsAddon; center: parent.center }
   }
 
   readonly property var openKinds: ["panel", "overlay", "menu"]
@@ -57,13 +42,15 @@ Addon {
     return null
   }
 
-  // The plugins pinned to the Plugins zone, in order: the settings hold their
-  // ids. One that's gone stays saved, not shown.
-  readonly property var pinnedIds: String(host.settings.pluginsZonePinned || "").split(",")
-    .filter(function(id) { return id !== "" })
+  // The plugins pinned to the control center, in order: the settings hold
+  // "plugins.<id>" for each. One that's gone stays saved, not shown.
+  readonly property string pinPrefix: "plugins."
+  readonly property var pinnedIds: String(host.settings.controlCenterPlugins || "").split(",")
+    .filter(function(key) { return key.indexOf(pinPrefix) === 0 }).map(function(key) { return key.slice(pinPrefix.length) })
   readonly property var pinned: pinnedIds.map(entryFor).filter(function(entry) { return !!entry })
+  readonly property var unpinned: all.filter(function(entry) { return pinnedIds.indexOf(entry.id) === -1 })
   function savePinned(ids) {
-    host.settings.pluginsZonePinned = ids.join(",")
+    host.settings.controlCenterPlugins = ids.map(function(id) { return pinPrefix + id }).join(",")
   }
   // Pins `id`, or moves it if pinned already: before the pinned plugin
   // `beforeId`, or at the end without it.
@@ -148,7 +135,13 @@ Addon {
       }
     }
   }
-  function keyText(keys) { return KeyNames.shortcut(keys) }
+  readonly property var keyNames: ({ SUPER: "Super", SHIFT: "Shift", CTRL: "Ctrl", ALT: "Alt", ESCAPE: "Esc", RETURN: "Enter" })
+  function keyText(keys) {
+    if (!keys) return "None"
+    return keys.split(" + ").map(function(part) {
+      return keyNames[part] || (part.length <= 3 ? part : part.charAt(0) + part.slice(1).toLowerCase())
+    }).join(" + ")
+  }
 
   Process {
     id: toggleProc
@@ -158,13 +151,6 @@ Addon {
     if (!entry || toggleProc.running || (!enabled && !entry.canDisable)) return
     toggleProc.command = [enabled ? "omarchy-plugin-enable" : "omarchy-plugin-disable", entry.id]
     toggleProc.running = true
-  }
-
-  // What a click on a plugin does (tile, XS pill): opens an enabled one that
-  // opens, else flips whether it's enabled.
-  function activate(entry) {
-    if (entry.openable && entry.enabled) open(entry)
-    else setEnabled(entry, !entry.enabled)
   }
 
   // Close first so the plugin's window, not the island, gets the keyboard.

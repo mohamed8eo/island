@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Services.Pipewire
 import "../../components"
 
 // The Sound card: the volume slider, and the output picker behind its ›
@@ -18,6 +19,7 @@ CcSection {
   // Silence the output, keeping its volume for when it's back. Hidden in
   // edit mode, like the ›: the card is a drag handle then.
   toggleIcon: galleryPreview || card.center.editMode || !card.controls.controlPresent("sound") ? "" : card.controls.muted ? "󰖁" : "󰕾"
+  toggleOn: card.controls.muted
   toggleTip: card.controls.muted ? "Unmute" : "Mute"
   onToggleClicked: if (card.controls.sink && card.controls.sink.audio) card.controls.sink.audio.muted = !card.controls.muted
 
@@ -35,9 +37,27 @@ CcSection {
       if (card.controls.sink.audio.muted && v > 0) card.controls.sink.audio.muted = false
     }
   }
-  // Output picker, revealed by the › button (the list is CcDeviceList, which
-  // the compact sizes' popover shows too).
+  // Output picker, revealed by the › button. The rows are kept by sink name
+  // while it's closed too, so a stream coming or going doesn't rebuild them
+  // and opening the picker doesn't animate every row in. A ListView rather
+  // than a Repeater, so an output that goes away fades out in place while
+  // the rest slide up (the card's height follows, in ControlLayout).
   readonly property bool outputsShown: !galleryPreview && !card.vertical && card.center.outputsOpen && !card.center.editMode
+  KeyedListModel {
+    id: outputRows
+    // The label rides along, so a row still reads right while it fades out
+    // after its node is gone.
+    values: card.galleryPreview ? [] : card.controls.outputs.map(function(n) {
+      return { name: String(n.name || n.id), label: String(n.description || n.nickname || n.name || "") }
+    })
+    keyOf: function(r) { return r.name }
+  }
+  // The live node for a row: the model holds plain values only.
+  function outputFor(name) {
+    var outputs = card.controls.outputs
+    for (var i = 0; i < outputs.length; i++) if (String(outputs[i].name || outputs[i].id) === name) return outputs[i]
+    return null
+  }
   // Live output level, as the Microphone card's. Only listens to the sink
   // while the picker is open.
   PeakBar {
@@ -46,10 +66,99 @@ CcSection {
     shown: card.outputsShown
     muted: card.controls.muted
   }
-  CcDeviceList {
-    center: card.center
-    shown: card.outputsShown
-    preview: card.galleryPreview
+  ListView {
+    id: outputList
+    Layout.fillWidth: true
+    Layout.preferredHeight: contentHeight
+    interactive: false
+    spacing: 6
+    // Fades with the picker opening and closing, while the card's height
+    // eases; out on the shorter exit pace.
+    opacity: card.outputsShown ? 1 : 0
+    visible: opacity > 0.01
+    Behavior on opacity { MotionAnimation { theme: card.center.host.theme; pace: card.outputsShown ? "fade" : "exit"; curve: card.outputsShown ? "fade" : "exit" } }
+    model: outputRows.model
+    // An output plugged in while the picker is open fades in; one unplugged
+    // fades out where it was. The first fill just appears.
+    add: Transition {
+      enabled: outputRows.primed && card.outputsShown
+      MotionAnimation { theme: card.center.host.theme; property: "opacity"; from: 0; to: 1; pace: "fade"; curve: "fade" }
+    }
+    remove: Transition {
+      enabled: card.outputsShown
+      MotionAnimation { theme: card.center.host.theme; property: "opacity"; to: 0; pace: "exit"; curve: "exit" }
+    }
+    // Also settles opacity, in case a row was still fading in.
+    displaced: Transition {
+      MotionAnimation { theme: card.center.host.theme; property: "y"; pace: "standard" }
+      MotionAnimation { theme: card.center.host.theme; property: "opacity"; to: 1; pace: "fade"; curve: "fade" }
+    }
+    delegate: CcDeviceRow {
+      id: output
+      required property var entry
+      readonly property var modelData: card.outputFor(entry.name)
+      width: ListView.view.width
+      height: 32
+      enabled: !!modelData
+      center: card.center
+      device: modelData || ({ description: entry.label })
+      selected: !!modelData && modelData === card.controls.sink
+      icon: "󰓃"
+      onPicked: if (modelData) Pipewire.preferredDefaultAudioSink = modelData
+    }
+  }
+  // Per-app volumes, from AppAudio's pactl poller. One row per playing app,
+  // with its own mute, slider and reset — a loud browser tab no longer means
+  // turning down everything else. The rows are keyed by sink-input index so a
+  // refresh (or a stream going away) doesn't rebuild a row being dragged.
+  readonly property var appAudio: card.center.host.appAudio
+  readonly property bool appsShown: !galleryPreview && !card.vertical
+    && !card.center.editMode && !!card.appAudio && card.appAudio.apps.length > 0
+  readonly property int appsLimit: 6
+  KeyedListModel {
+    id: appRows
+    values: card.appsShown ? card.appAudio.apps.slice(0, card.appsLimit).map(function(a) {
+      return { key: String(a.index), app: a }
+    }) : []
+    keyOf: function(r) { return r.key }
+  }
+  Text {
+    visible: card.appsShown
+    Layout.fillWidth: true
+    Layout.topMargin: 4
+    text: "Apps"
+    color: card.center.text
+    font.family: card.center.host.theme.textFontFamily
+    font.letterSpacing: card.center.host.theme.tracking(card.center.host.theme.textFontFamily, card.center.host.theme.size.footnote)
+    font.pixelSize: card.center.host.theme.size.footnote
+    font.weight: Font.DemiBold
+  }
+  Repeater {
+    model: appRows.model
+    delegate: CcAppRow {
+      required property var entry
+      center: card.center
+      app: entry.app
+    }
+  }
+  Text {
+    visible: card.appsShown && card.appAudio.apps.length > card.appsLimit
+    Layout.fillWidth: true
+    textFormat: Text.PlainText
+    text: "+" + (card.appAudio.apps.length - card.appsLimit) + " more"
+    color: card.center.textMuted
+    font.family: card.center.host.theme.textFontFamily
+    font.pixelSize: card.center.host.theme.size.footnote
+  }
+  Text {
+    visible: card.appsShown && card.appAudio.error !== ""
+    Layout.fillWidth: true
+    textFormat: Text.PlainText
+    text: card.appAudio.error
+    wrapMode: Text.WordWrap
+    color: card.center.textMuted
+    font.family: card.center.host.theme.textFontFamily
+    font.pixelSize: card.center.host.theme.size.footnote
   }
   Text {
     visible: !galleryPreview && !card.controls.controlPresent("sound")
